@@ -16,10 +16,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
   private final JwtService jwtService;
   private final CustomUserDetailsService userDetailsService;
+  private final TokenRevocationService revocation;
 
-  public JwtAuthenticationFilter(JwtService jwtService, CustomUserDetailsService userDetailsService) {
+  public JwtAuthenticationFilter(JwtService jwtService, CustomUserDetailsService userDetailsService, TokenRevocationService revocation) {
     this.jwtService = jwtService;
     this.userDetailsService = userDetailsService;
+    this.revocation = revocation;
   }
 
   @Override
@@ -33,7 +35,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     try {
       String token = header.substring(7);
-      if (SecurityContextHolder.getContext().getAuthentication() == null && jwtService.isValid(token)) {
+      if (SecurityContextHolder.getContext().getAuthentication() == null && jwtService.isValid(token) && !revocation.isRevoked(token)) {
         UserDetails userDetails = userDetailsService.loadUserByUsername(jwtService.subject(token));
         UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
             userDetails,

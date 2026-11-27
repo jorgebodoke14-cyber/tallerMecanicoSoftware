@@ -18,10 +18,12 @@ public class SeedDataConfig {
       UserAccountRepository users,
       BranchRepository branches,
       PasswordEncoder passwordEncoder,
+      @Value("${app.seed.enabled:false}") boolean enabled,
       @Value("${app.seed.owner-name}") String ownerName,
       @Value("${app.seed.owner-email}") String ownerEmail,
       @Value("${app.seed.owner-password}") String ownerPassword) {
     return args -> {
+      if (!enabled) return;
       Branch branch = branches.findByCode("MAIN").orElseGet(() -> {
         Branch created = new Branch();
         created.setCode("MAIN");

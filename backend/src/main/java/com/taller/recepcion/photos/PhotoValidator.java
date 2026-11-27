@@ -26,7 +26,7 @@ public class PhotoValidator {
     return detected;
   }
 
-  private PhotoType detect(byte[] data) {
+  static PhotoType detect(byte[] data) {
     if (data.length >= 3 && (data[0] & 0xff) == 0xff && (data[1] & 0xff) == 0xd8 && (data[2] & 0xff) == 0xff) return PhotoType.JPEG;
     if (data.length >= 8 && (data[0] & 0xff) == 0x89 && data[1] == 0x50 && data[2] == 0x4e && data[3] == 0x47) return PhotoType.PNG;
     if (data.length >= 12 && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P') return PhotoType.WEBP;

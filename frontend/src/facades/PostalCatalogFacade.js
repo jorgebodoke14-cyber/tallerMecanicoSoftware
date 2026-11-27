@@ -11,4 +11,5 @@ export class PostalCatalogFacade {
     if (!stateCode || !municipalityCode) return Promise.resolve([])
     return this.repository.settlements(stateCode, municipalityCode)
   }
+  postalCode(value) { return /^\d{5}$/.test(value || '') ? this.repository.postalCode(value) : Promise.resolve([]) }
 }

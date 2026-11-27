@@ -1,85 +1,64 @@
 package com.taller.recepcion.clients;
 
+import com.taller.recepcion.branches.Branch;
+import com.taller.recepcion.branches.BranchRepository;
+import com.taller.recepcion.address.AddressValidationService;
+import com.taller.recepcion.address.StructuredAddress;
+import com.taller.recepcion.address.ValidatedAddress;
+import com.taller.recepcion.common.DataNormalizer;
+import com.taller.recepcion.inegi.InegiCatalogFacade;
 import com.taller.recepcion.photos.PhotoStorage;
 import com.taller.recepcion.photos.PhotoType;
 import com.taller.recepcion.photos.PhotoValidator;
 import com.taller.recepcion.postal.PostalCatalogFacade;
-import com.taller.recepcion.postal.PostalDtos.Address;
+import com.taller.recepcion.status.StatusCatalogFacade;
 import com.taller.recepcion.users.Role;
 import com.taller.recepcion.users.UserAccount;
 import com.taller.recepcion.users.UserAccountRepository;
 import java.time.LocalDate;
 import java.time.Period;
 import java.util.Locale;
-import java.util.List;
 import java.util.regex.Pattern;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Application facade: centralizes authorization, branch scope, validation and persistence. */
+/** Facade that owns authorization, branch isolation and domain validation. */
 @Service
 public class ClientFacade {
-  private static final Pattern PHONE = Pattern.compile("^\\d{10}$");
-  private static final Pattern POSTAL_CODE = Pattern.compile("^\\d{5}$");
-  private final ClientRepository clients;
-  private final UserAccountRepository users;
-  private final PhotoValidator photoValidator;
-  private final PhotoStorage photoStorage;
-  private final PostalCatalogFacade postalCatalog;
-  public ClientFacade(ClientRepository clients, UserAccountRepository users, PhotoValidator photoValidator, PhotoStorage photoStorage,
-      PostalCatalogFacade postalCatalog) {
-    this.clients = clients; this.users = users; this.photoValidator = photoValidator; this.photoStorage = photoStorage; this.postalCatalog = postalCatalog;
+  private static final Pattern PHONE=Pattern.compile("^\\d{10}$");
+  private static final Pattern CURP=Pattern.compile("^[A-Z][AEIOUX][A-Z]{2}\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])[HM][A-Z]{5}[A-Z0-9]\\d$");
+  private static final Pattern RFC=Pattern.compile("^(?:[A-Z&Ñ]{3}|[A-Z&Ñ]{4})\\d{6}[A-Z0-9]{3}$");
+  private final ClientRepository clients; private final UserAccountRepository users; private final PhotoValidator photoValidator; private final PhotoStorage photoStorage;
+  private final BranchRepository branches; private final DataNormalizer normalizer; private final StatusCatalogFacade statuses; private final AddressValidationService addresses;
+  public ClientFacade(ClientRepository clients, UserAccountRepository users, PhotoValidator photoValidator, PhotoStorage photoStorage, PostalCatalogFacade postalCatalog, InegiCatalogFacade inegiCatalog) { this(clients,users,photoValidator,photoStorage,null,new DataNormalizer(),null,new AddressValidationService(postalCatalog, inegiCatalog)); }
+  public ClientFacade(ClientRepository clients, UserAccountRepository users, PhotoValidator photoValidator, PhotoStorage photoStorage, PostalCatalogFacade postalCatalog, InegiCatalogFacade inegiCatalog, BranchRepository branches, DataNormalizer normalizer) { this(clients,users,photoValidator,photoStorage,branches,normalizer,null,new AddressValidationService(postalCatalog, inegiCatalog)); }
+  public ClientFacade(ClientRepository clients, UserAccountRepository users, PhotoValidator photoValidator, PhotoStorage photoStorage, PostalCatalogFacade postalCatalog, InegiCatalogFacade inegiCatalog, BranchRepository branches, DataNormalizer normalizer, StatusCatalogFacade statuses) { this(clients,users,photoValidator,photoStorage,branches,normalizer,statuses,new AddressValidationService(postalCatalog, inegiCatalog)); }
+  @Autowired public ClientFacade(ClientRepository clients, UserAccountRepository users, PhotoValidator photoValidator, PhotoStorage photoStorage, BranchRepository branches, DataNormalizer normalizer, StatusCatalogFacade statuses, AddressValidationService addresses) { this.clients=clients; this.users=users; this.photoValidator=photoValidator; this.photoStorage=photoStorage; this.branches=branches; this.normalizer=normalizer; this.statuses=statuses; this.addresses=addresses; }
+  @Transactional public ClientResponse register(String actorEmail, ClientRegistrationRequest request) {
+    UserAccount actor=authorizedActor(actorEmail); Branch branch=targetBranch(actor, request.branchId());
+    validate(request); ValidatedAddress address=addresses.validate(addressOf(request));
+    String email=normalizer.email(request.email()), phone=normalizer.phone(request.personalPhone()), curp=normalizer.upper(request.curp()), rfc=normalizer.upper(request.rfc());
+    if (curp != null && clients.existsByCurp(curp)) throw new IllegalArgumentException("Ya existe un cliente con esa CURP"); if (rfc != null && clients.existsByRfc(rfc)) throw new IllegalArgumentException("Ya existe un cliente con ese RFC");
+    if (clients.existsByBranchIdAndEmailIgnoreCase(branch.getId(),email)) throw new IllegalArgumentException("Ya existe un cliente con este email en el taller"); if (clients.existsByBranchIdAndPersonalPhone(branch.getId(),phone)) throw new IllegalArgumentException("Ya existe un cliente con este telefono personal en el taller");
+    PhotoType type=photoValidator.validate(request.photo()); PhotoStorage.StoredPhoto stored=photoStorage.store(request.photo(),type); Client c=new Client(); apply(c,request,address,branch,curp,rfc,email,phone); if(statuses!=null)c.setStatus(statuses.required("ACTIVO")); c.setPhotoKey(stored.storageKey()); c.setPhotoMimeType(stored.mimeType()); return ClientResponse.from(clients.save(c));
   }
-  @Transactional
-  public ClientResponse register(String actorEmail, ClientRegistrationRequest request) {
-    UserAccount actor = authorizedActor(actorEmail);
-    validate(request);
-    Address address = postalCatalog.requireAddress(request.stateCode(), request.municipalityCode(), request.settlementId(), request.postalCode());
-    String email = request.email().trim().toLowerCase(Locale.ROOT);
-    String personalPhone = digits(request.personalPhone());
-    Long branchId = actor.getBranch().getId();
-    if (clients.existsByBranchIdAndEmailIgnoreCase(branchId, email)) throw new IllegalArgumentException("Ya existe un cliente con este email en la sucursal");
-    if (clients.existsByBranchIdAndPersonalPhone(branchId, personalPhone)) throw new IllegalArgumentException("Ya existe un cliente con este telefono personal en la sucursal");
-    PhotoType photoType = photoValidator.validate(request.photo());
-    PhotoStorage.StoredPhoto photo = photoStorage.store(request.photo(), photoType);
-    Client client = new Client();
-    client.setBranch(actor.getBranch()); client.setFullName(clean(request.fullName())); client.setAlternateContactName(clean(request.alternateContactName()));
-    client.setAge(request.age()); client.setBirthDate(request.birthDate()); client.setPersonalPhone(personalPhone); client.setWorkPhone(optionalPhone(request.workPhone()));
-    client.setEmail(email); client.setWorkEmail(blankToNull(request.workEmail(), "Email de trabajo")); client.setPhotoKey(photo.storageKey()); client.setPhotoMimeType(photo.mimeType());
-    client.setStreet(clean(request.street())); client.setNeighborhood(address.settlement()); client.setMunicipality(address.municipality()); client.setState(address.state()); client.setPostalCode(address.postalCode());
-    return ClientResponse.from(clients.save(client));
+  @Transactional(readOnly=true) public ClientPageResponse list(String actorEmail, Long workshopId, int page, int size, String direction) {
+    UserAccount actor=authorizedActor(actorEmail); Branch scope=readScope(actor, workshopId); int bounded=Math.min(10,Math.max(1,size)); Sort.Direction sort="desc".equalsIgnoreCase(direction)?Sort.Direction.DESC:Sort.Direction.ASC; Pageable pageable=PageRequest.of(Math.max(0,page),bounded,Sort.by(sort,"fullName").and(Sort.by(sort,"id")));
+    return ClientPageResponse.from(scope == null ? clients.findAll(pageable) : clients.findAllByBranchId(scope.getId(),pageable));
   }
-  @Transactional(readOnly = true)
-  public List<ClientSummaryResponse> list(String actorEmail) {
-    UserAccount actor = authorizedActor(actorEmail);
-    return clients.findAllByBranchIdOrderByCreatedAtDesc(actor.getBranch().getId()).stream()
-        .map(ClientSummaryResponse::from)
-        .toList();
+  @Transactional public ClientResponse update(String actorEmail, Long id, ClientRegistrationRequest request) {
+    UserAccount actor=authorizedActor(actorEmail); Client client=clients.findById(id).orElseThrow(()->new IllegalArgumentException("Cliente no encontrado")); if(actor.getRole()!=Role.ADMINISTRATOR&&!client.getBranch().getId().equals(actor.getBranch().getId()))throw new AccessDeniedException("No puedes editar clientes de otro taller"); Branch branch=targetBranchForUpdate(actor,client,request.branchId()); validate(request); ValidatedAddress address=addresses.validate(addressOf(request)); String curp=normalizer.upper(request.curp()),rfc=normalizer.upper(request.rfc()),email=normalizer.email(request.email()),phone=normalizer.phone(request.personalPhone()); if(curp!=null&&clients.existsByCurpAndIdNot(curp,id))throw new IllegalArgumentException("Ya existe un cliente con esa CURP");if(rfc!=null&&clients.existsByRfcAndIdNot(rfc,id))throw new IllegalArgumentException("Ya existe un cliente con ese RFC"); apply(client,request,address,branch,curp,rfc,email,phone);if(request.photo()!=null&&!request.photo().isEmpty()){PhotoType type=photoValidator.validate(request.photo());PhotoStorage.StoredPhoto stored=photoStorage.store(request.photo(),type);client.setPhotoKey(stored.storageKey());client.setPhotoMimeType(stored.mimeType());}return ClientResponse.from(clients.save(client));
   }
-  private UserAccount authorizedActor(String actorEmail) {
-    UserAccount actor = users.findByEmailIgnoreCase(actorEmail).filter(UserAccount::isActive)
-        .orElseThrow(() -> new AccessDeniedException("La sesion no esta activa"));
-    if (actor.getRole() != Role.ADMINISTRATOR && actor.getRole() != Role.RECEPTIONIST) {
-      throw new AccessDeniedException("Solo Administrador del sistema o Recepcionista puede gestionar clientes");
-    }
-    return actor;
-  }
-  private void validate(ClientRegistrationRequest r) {
-    required(r.fullName(), "Nombre completo", 2, 120); required(r.alternateContactName(), "Contacto alternativo", 2, 120);
-    if (r.age() == null || r.age() < 18 || r.age() > 120) throw new IllegalArgumentException("La edad debe estar entre 18 y 120 anos");
-    if (r.birthDate() == null || r.birthDate().isAfter(LocalDate.now()) || Period.between(r.birthDate(), LocalDate.now()).getYears() != r.age()) throw new IllegalArgumentException("La fecha de nacimiento no coincide con la edad");
-    if (!PHONE.matcher(digits(r.personalPhone())).matches()) throw new IllegalArgumentException("El telefono personal debe tener 10 digitos");
-    if (r.workPhone() != null && !r.workPhone().isBlank() && !PHONE.matcher(digits(r.workPhone())).matches()) throw new IllegalArgumentException("El telefono de trabajo debe tener 10 digitos");
-    if (r.email() == null || !r.email().matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) throw new IllegalArgumentException("El email personal no tiene un formato valido");
-    if (r.workEmail() != null && !r.workEmail().isBlank() && !r.workEmail().matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) throw new IllegalArgumentException("El email de trabajo no tiene un formato valido");
-    required(r.street(), "Calle", 2, 150); required(r.neighborhood(), "Colonia", 2, 100); required(r.municipality(), "Municipio", 2, 100); required(r.state(), "Estado", 2, 100);
-    if (r.postalCode() == null || !POSTAL_CODE.matcher(r.postalCode()).matches()) throw new IllegalArgumentException("El codigo postal debe tener 5 digitos");
-    required(r.stateCode(), "Clave de estado", 2, 2); required(r.municipalityCode(), "Clave de municipio", 1, 3); required(r.settlementId(), "Asentamiento", 3, 140);
-  }
-  private static void required(String value, String field, int min, int max) { if (value == null || value.trim().length() < min || value.trim().length() > max) throw new IllegalArgumentException(field + " debe tener entre " + min + " y " + max + " caracteres"); }
-  private static String clean(String value) { return value.trim().replaceAll("\\s+", " "); }
-  private static String digits(String value) { return value == null ? "" : value.replaceAll("\\D", ""); }
-  private static String optionalPhone(String value) { return value == null || value.isBlank() ? null : digits(value); }
-  private static String blankToNull(String value, String field) { return value == null || value.isBlank() ? null : value.trim().toLowerCase(Locale.ROOT); }
+  @Transactional public ClientResponse suspend(String actorEmail, Long id){UserAccount actor=authorizedActor(actorEmail);if(actor.getRole()!=Role.ADMINISTRATOR)throw new AccessDeniedException("Solo Administrador puede suspender clientes");Client c=clients.findById(id).orElseThrow(()->new IllegalArgumentException("Cliente no encontrado"));if(!"ACTIVO".equals(c.getStatus().getValue())){if("SUSPENDIDO".equals(c.getStatus().getValue()))throw new IllegalArgumentException("El cliente ya se encuentra suspendido.");throw new IllegalArgumentException("Solo se puede suspender un cliente con estatus ACTIVO");}if(statuses==null)throw new IllegalStateException("El catálogo de estatus no está disponible");c.setStatus(statuses.required("SUSPENDIDO"));return ClientResponse.from(clients.save(c));}
+  @Transactional public ClientResponse reactivate(String actorEmail, Long id){UserAccount actor=authorizedActor(actorEmail);if(actor.getRole()!=Role.ADMINISTRATOR)throw new AccessDeniedException("Solo Administrador puede reactivar clientes");Client c=clients.findById(id).orElseThrow(()->new IllegalArgumentException("Cliente no encontrado"));String current=c.getStatus().getValue();if("ACTIVO".equals(current))throw new IllegalArgumentException("El cliente ya se encuentra activo.");if(!"SUSPENDIDO".equals(current))throw new IllegalArgumentException("Solo se pueden reactivar clientes suspendidos.");if(statuses==null)throw new IllegalStateException("El catálogo de estatus no está disponible");c.setStatus(statuses.required("ACTIVO"));return ClientResponse.from(clients.save(c));}
+  private void apply(Client c,ClientRegistrationRequest r,ValidatedAddress resolved,Branch b,String curp,String rfc,String email,String phone){var a=resolved.postal();var inegi=resolved.street();String name=normalizer.text(r.firstName()),paternal=normalizer.text(r.paternalSurname()),maternal=normalizer.text(r.maternalSurname()),full=name==null?normalizer.text(r.fullName()):String.join(" ",name,paternal,maternal);c.setBranch(b);c.setFirstName(name);c.setPaternalSurname(paternal);c.setMaternalSurname(maternal);c.setFullName(full);c.setCurp(curp);c.setRfc(rfc);c.setAlternateContactName(normalizer.text(r.alternateContactName()));c.setBirthDate(r.birthDate());c.setAge(Period.between(r.birthDate(),LocalDate.now()).getYears());c.setPersonalPhone(phone);c.setWorkPhone(normalizer.optionalPhone(r.workPhone()));c.setEmail(email);c.setWorkEmail(r.workEmail()==null||r.workEmail().isBlank()?null:normalizer.email(r.workEmail()));c.setStreet(inegi==null?compact(r.street()):inegi.getName());c.setStreetSource(r.streetSource().trim().toUpperCase(Locale.ROOT));c.setStreetCode(inegi==null?null:inegi.getStreetCode());c.setStreetType(inegi==null?(r.streetType()==null?null:normalizer.text(r.streetType())):inegi.getStreetType());c.setExteriorNumber(normalizer.text(r.exteriorNumber()));c.setInteriorNumber(r.interiorNumber()==null||r.interiorNumber().isBlank()?null:normalizer.text(r.interiorNumber()));c.setNeighborhood(a.settlement());c.setMunicipality(a.municipality());c.setState(a.state());c.setPostalCode(a.postalCode());c.setStateCode(r.stateCode());c.setMunicipalityCode(r.municipalityCode());c.setSettlementId(r.settlementId());}
+  private UserAccount authorizedActor(String email){UserAccount a=users.findByEmailIgnoreCase(email).filter(UserAccount::isActive).orElseThrow(()->new AccessDeniedException("La sesion no esta activa"));if(a.getRole()!=Role.ADMINISTRATOR&&a.getRole()!=Role.RECEPTIONIST)throw new AccessDeniedException("Solo Administrador o Secretaria puede gestionar clientes");return a;}
+  private Branch targetBranch(UserAccount actor,Long requested){if(actor.getRole()!=Role.ADMINISTRATOR)return actor.getBranch();if(requested==null){if(branches==null)return actor.getBranch();throw new IllegalArgumentException("Selecciona un taller");}return findBranch(requested);} private Branch targetBranchForUpdate(UserAccount actor,Client c,Long requested){if(requested!=null&&!requested.equals(c.getBranch().getId()))throw new AccessDeniedException("No se puede cambiar el taller de un cliente");return c.getBranch();} private Branch readScope(UserAccount actor,Long requested){if(actor.getRole()!=Role.ADMINISTRATOR){if(requested!=null&&!requested.equals(actor.getBranch().getId()))throw new AccessDeniedException("No puedes consultar clientes de otro taller");return actor.getBranch();}return requested==null?null:findBranch(requested);} private Branch findBranch(Long id){if(branches==null)throw new IllegalArgumentException("No fue posible resolver el taller");return branches.findById(id).orElseThrow(()->new IllegalArgumentException("Taller no encontrado"));}
+  private void validate(ClientRegistrationRequest r){boolean structured=r.firstName()!=null||r.paternalSurname()!=null||r.maternalSurname()!=null||r.curp()!=null||r.rfc()!=null;if(structured){required(r.firstName(),"Nombre",2,80);required(r.paternalSurname(),"Apellido paterno",2,80);required(r.maternalSurname(),"Apellido materno",2,80);String curp=normalizer.upper(r.curp()),rfc=normalizer.upper(r.rfc());if(curp==null||!CURP.matcher(curp).matches())throw new IllegalArgumentException("La CURP no tiene un formato valido");if(rfc==null||!RFC.matcher(rfc).matches())throw new IllegalArgumentException("El RFC no tiene un formato valido");}else required(r.fullName(),"Nombre completo",2,120);required(r.alternateContactName(),"Contacto de emergencia",2,120);if(r.birthDate()==null||r.birthDate().isAfter(LocalDate.now())||Period.between(r.birthDate(),LocalDate.now()).getYears()<18||Period.between(r.birthDate(),LocalDate.now()).getYears()>120)throw new IllegalArgumentException("La fecha de nacimiento debe corresponder a una edad entre 18 y 120 anos");if(!PHONE.matcher(normalizer.phone(r.personalPhone())).matches())throw new IllegalArgumentException("El telefono personal debe tener 10 digitos");if(r.workPhone()!=null&&!r.workPhone().isBlank()&&!PHONE.matcher(normalizer.phone(r.workPhone())).matches())throw new IllegalArgumentException("El telefono de trabajo debe tener 10 digitos");if(r.email()==null||!normalizer.email(r.email()).matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))throw new IllegalArgumentException("El email personal no tiene un formato valido");if(r.workEmail()!=null&&!r.workEmail().isBlank()&&!normalizer.email(r.workEmail()).matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))throw new IllegalArgumentException("El email de trabajo no tiene un formato valido");}
+  private static StructuredAddress addressOf(ClientRegistrationRequest r){return new StructuredAddress(r.street(),r.streetType(),r.streetCode(),r.streetSource(),r.exteriorNumber(),r.interiorNumber(),r.postalCode(),r.stateCode(),r.municipalityCode(),r.settlementId());} private static String compact(String value){return value.trim().replaceAll("\\s+", " ");} private static void required(String v,String f,int min,int max){if(v==null||v.trim().length()<min||v.trim().length()>max)throw new IllegalArgumentException(f+" debe tener entre "+min+" y "+max+" caracteres");}
 }

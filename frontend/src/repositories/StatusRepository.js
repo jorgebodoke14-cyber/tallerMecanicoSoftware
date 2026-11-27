@@ -1,0 +1,2 @@
+import { apiRequest } from '../services/api'
+export class StatusRepository { list () { return apiRequest('/statuses') } create (payload) { return apiRequest('/statuses', { method: 'POST', body: JSON.stringify(payload) }) } update (id, payload) { return apiRequest(`/statuses/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }) } remove (id) { return apiRequest(`/statuses/${id}`, { method: 'DELETE' }) } }

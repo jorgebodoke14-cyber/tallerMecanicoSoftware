@@ -35,8 +35,8 @@ public class UserAccount {
   @Column(nullable = false)
   private Role role;
 
-  @ManyToOne(optional = false)
-  @JoinColumn(name = "branch_id", nullable = false)
+  @ManyToOne(optional = true)
+  @JoinColumn(name = "branch_id")
   private Branch branch;
 
   @Column(nullable = false)

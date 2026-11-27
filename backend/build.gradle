@@ -29,6 +29,7 @@ dependencies {
   implementation 'org.springframework.boot:spring-boot-starter-validation'
   implementation 'org.springframework.boot:spring-boot-starter-web'
   implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
+  implementation 'software.amazon.awssdk:s3:2.31.54'
   runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
   runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
   runtimeOnly 'com.mysql:mysql-connector-j'
@@ -38,6 +39,13 @@ dependencies {
 
 tasks.named('test') {
   useJUnitPlatform()
+}
+
+tasks.register('migratePhotos', JavaExec) {
+  group = 'application'
+  description = 'Copia fotos al bucket solo cuando se ejecuta con --args explícitos.'
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass = 'com.taller.recepcion.photos.PhotoMigrationCli'
 }
 
 tasks.withType(JavaCompile).configureEach {

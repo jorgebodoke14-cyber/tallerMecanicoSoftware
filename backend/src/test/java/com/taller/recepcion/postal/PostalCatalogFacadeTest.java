@@ -67,9 +67,42 @@ class PostalCatalogFacadeTest {
   }
 
   @Test
+  void rejectsSettlementFromAnotherMunicipality() {
+    when(states.count()).thenReturn(1L);
+    when(states.findById("13")).thenReturn(Optional.of(state("13", "Hidalgo")));
+    when(municipalities.findById(new PostalMunicipalityId("13", "047"))).thenReturn(Optional.of(municipality("13", "047", "Atitalaquia")));
+    when(settlements.findById("settlement-1")).thenReturn(Optional.of(settlement()));
+    assertThrows(IllegalArgumentException.class, () -> facade.requireAddress("13", "047", "settlement-1", "42803"));
+  }
+
+  @Test
+  void rejectsUnknownSettlement() {
+    when(states.count()).thenReturn(1L);
+    when(states.findById("13")).thenReturn(Optional.of(state("13", "Hidalgo")));
+    when(municipalities.findById(new PostalMunicipalityId("13", "076"))).thenReturn(Optional.of(municipality("13", "076", "Tula de Allende")));
+    when(settlements.findById("unknown-settlement")).thenReturn(Optional.empty());
+    assertThrows(IllegalArgumentException.class, () -> facade.requireAddress("13", "076", "unknown-settlement", "42803"));
+  }
+
+  @Test
   void reportsUnavailableCatalog() {
     when(states.count()).thenReturn(0L);
     assertThrows(IllegalArgumentException.class, () -> facade.municipalities("13"));
+  }
+
+  @Test
+  void findsPostalCodeAndPreservesLeadingZeroes() {
+    PostalSettlement item = settlement(); item.setStateCode("09"); item.setMunicipalityCode("010"); item.setPostalCode("01000");
+    when(states.count()).thenReturn(1L); when(settlements.findByPostalCodeOrderByNameAsc("01000")).thenReturn(List.of(item));
+    when(states.findById("09")).thenReturn(Optional.of(state("09", "Ciudad de Mexico"))); when(municipalities.findById(new PostalMunicipalityId("09", "010"))).thenReturn(Optional.of(municipality("09", "010", "Alvaro Obregon")));
+    assertEquals("01000", facade.postalCode("01000").getFirst().postalCode());
+  }
+
+  @Test
+  void returnsEverySettlementForMultiSettlementPostalCode() {
+    PostalSettlement first = settlement(), second = settlement(); second.setId("settlement-2"); second.setName("Otra colonia");
+    when(states.count()).thenReturn(1L); when(settlements.findByPostalCodeOrderByNameAsc("42803")).thenReturn(List.of(first, second)); when(states.findById("13")).thenReturn(Optional.of(state("13", "Hidalgo"))); when(municipalities.findById(new PostalMunicipalityId("13", "076"))).thenReturn(Optional.of(municipality("13", "076", "Tula de Allende")));
+    assertEquals(2, facade.postalCode("42803").size());
   }
 
   private static PostalState state(String code, String name) { PostalState state = new PostalState(); state.setCode(code); state.setName(name); return state; }

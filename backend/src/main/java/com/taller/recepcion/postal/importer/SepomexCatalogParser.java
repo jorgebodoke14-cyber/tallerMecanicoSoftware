@@ -2,8 +2,11 @@ package com.taller.recepcion.postal.importer;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
@@ -15,14 +18,19 @@ import java.util.Map;
 
 /** Parses SEPOMEX's pipe-delimited TXT without depending on a remote service at runtime. */
 public class SepomexCatalogParser {
-  private static final String[] REQUIRED = {"d_codigo", "d_asenta", "d_tipo_asenta", "D_mnpio", "d_estado", "c_estado", "c_mnpio"};
+  private static final int CHARSET_SAMPLE_BYTES = 64 * 1024;
+  private static final int HEADER_SCAN_LIMIT = 20;
+  private static final char[] HEX = "0123456789abcdef".toCharArray();
+  private static final String[] REQUIRED = {
+      "d_codigo", "d_asenta", "d_tipo_asenta", "D_mnpio", "d_estado", "d_ciudad",
+      "c_estado", "c_mnpio", "id_asenta_cpcons", "d_zona"
+  };
 
   public ParsedCatalog parse(Path source) throws IOException {
     Instant started = Instant.now();
     Charset charset = detectCharset(source);
     try (BufferedReader reader = Files.newBufferedReader(source, charset)) {
-      String header = reader.readLine();
-      if (header == null) throw new IllegalArgumentException("El archivo SEPOMEX esta vacio");
+      String header = findHeader(reader);
       Map<String, Integer> columns = columns(header);
       validateHeader(columns);
       Map<String, State> states = new LinkedHashMap<>();
@@ -44,12 +52,12 @@ public class SepomexCatalogParser {
           String name = required(values, columns, "d_asenta", 0);
           String type = required(values, columns, "d_tipo_asenta", 0);
           String sepomexId = optional(values, columns, "id_asenta_cpcons");
-          String key = stateCode + "|" + municipalityCode + "|" + postalCode + "|" + sepomexId + "|" + normalize(name);
+          String key = stateCode + "|" + municipalityCode + "|" + postalCode + "|" + sepomexId + "|" + normalize(name) + "|" + normalize(type);
           if (settlements.containsKey(key)) { duplicates++; continue; }
           states.putIfAbsent(stateCode, new State(stateCode, stateName));
           municipalities.putIfAbsent(stateCode + "|" + municipalityCode,
               new Municipality(stateCode, municipalityCode, municipalityName, normalize(municipalityName)));
-          settlements.put(key, new Settlement(key, stateCode, municipalityCode, postalCode, name, normalize(name), type,
+          settlements.put(key, new Settlement(stableId(key), stateCode, municipalityCode, postalCode, name, normalize(name), type,
               optional(values, columns, "d_ciudad"), optional(values, columns, "d_zona"), sepomexId));
         } catch (IllegalArgumentException invalidRow) {
           discarded++;
@@ -65,9 +73,21 @@ public class SepomexCatalogParser {
   }
 
   private Charset detectCharset(Path source) throws IOException {
-    byte[] bytes = Files.readAllBytes(source);
+    byte[] bytes;
+    try (InputStream stream = Files.newInputStream(source)) {
+      bytes = stream.readNBytes(CHARSET_SAMPLE_BYTES);
+    }
     String utf8 = new String(bytes, StandardCharsets.UTF_8);
     return utf8.indexOf('\uFFFD') >= 0 ? Charset.forName("windows-1252") : StandardCharsets.UTF_8;
+  }
+  private String findHeader(BufferedReader reader) throws IOException {
+    for (int lineNumber = 0; lineNumber < HEADER_SCAN_LIMIT; lineNumber++) {
+      String line = reader.readLine();
+      if (line == null) break;
+      Map<String, Integer> candidate = columns(line);
+      if (candidate.containsKey("d_codigo") && candidate.containsKey("d_asenta")) return line;
+    }
+    throw new IllegalArgumentException("El archivo SEPOMEX no contiene su encabezado de columnas");
   }
   private Map<String, Integer> columns(String header) {
     String[] names = header.replace("\uFEFF", "").split("\\|", -1);
@@ -95,6 +115,19 @@ public class SepomexCatalogParser {
   private static String clean(String value) { return value.trim().replaceAll("\\s+", " "); }
   public static String normalize(String value) {
     return Normalizer.normalize(clean(value), Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
+  }
+  private static String stableId(String value) {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+      StringBuilder hexadecimal = new StringBuilder(64);
+      for (byte valueByte : digest) {
+        int unsigned = valueByte & 0xff;
+        hexadecimal.append(HEX[unsigned >>> 4]).append(HEX[unsigned & 0x0f]);
+      }
+      return hexadecimal.toString();
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException("SHA-256 no esta disponible", exception);
+    }
   }
 
   public record State(String code, String name) {}

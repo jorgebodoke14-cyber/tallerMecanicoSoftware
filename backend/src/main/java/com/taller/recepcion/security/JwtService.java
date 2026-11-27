@@ -7,6 +7,7 @@ import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -26,10 +27,11 @@ public class JwtService {
   public String createToken(UserAccount user) {
     Instant now = Instant.now();
     return Jwts.builder()
+        .id(UUID.randomUUID().toString())
         .subject(user.getEmail())
         .claim("uid", user.getId())
         .claim("role", user.getRole().name())
-        .claim("branchId", user.getBranch().getId())
+        .claim("branchId", user.getBranch() == null ? null : user.getBranch().getId())
         .issuedAt(Date.from(now))
         .expiration(Date.from(now.plusSeconds(expirationMinutes * 60)))
         .signWith(key)
@@ -43,6 +45,12 @@ public class JwtService {
   public boolean isValid(String token) {
     claims(token);
     return true;
+  }
+
+  public Instant expiration(String token) {
+    Date expiration = claims(token).getExpiration();
+    if (expiration == null) throw new IllegalArgumentException("Token sin vencimiento");
+    return expiration.toInstant();
   }
 
   private Claims claims(String token) {

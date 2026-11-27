@@ -25,7 +25,7 @@ export class ClientFacade {
     if (!user || !['ADMINISTRATOR', 'RECEPTIONIST'].includes(user.role) || !user.branchId) throw new Error('Tu sesion no tiene permisos para registrar clientes.')
   }
   validateForm(form) {
-    const required = ['fullName', 'alternateContactName', 'street', 'neighborhood', 'municipality', 'state']
+    const required = ['firstName', 'paternalSurname', 'maternalSurname', 'alternateContactName', 'street', 'neighborhood', 'municipality', 'state']
     for (const field of required) {
       if (!form[field]?.trim() || form[field].trim().length < 2) throw new Error('Completa todos los datos obligatorios del cliente y su direccion.')
     }
@@ -35,12 +35,16 @@ export class ClientFacade {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email || '')) throw new Error('Ingresa un email personal valido.')
     if (form.workEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.workEmail)) throw new Error('Ingresa un email de trabajo valido.')
     if (!/^\d{5}$/.test(form.postalCode || '')) throw new Error('El codigo postal debe tener 5 digitos.')
-    if (!Number.isInteger(form.age) || form.age < 18 || form.age > 120) throw new Error('La edad debe estar entre 18 y 120 anos.')
+    if (!form.exteriorNumber?.trim() || form.exteriorNumber.trim().length > 30) throw new Error('Ingresa un numero exterior valido.')
+    if (form.interiorNumber && form.interiorNumber.trim().length > 30) throw new Error('El numero interior es demasiado largo.')
+    if (form.streetSource === 'INEGI' && !form.streetCode) throw new Error('Selecciona una vialidad INEGI o usa la captura manual.')
     const birthDate = new Date(`${form.birthDate}T00:00:00`)
     const today = new Date()
     let age = today.getFullYear() - birthDate.getFullYear()
     if (today < new Date(today.getFullYear(), birthDate.getMonth(), birthDate.getDate())) age -= 1
-    if (Number.isNaN(birthDate.getTime()) || age !== form.age) throw new Error('La fecha de nacimiento no coincide con la edad.')
+    if (Number.isNaN(birthDate.getTime()) || age < 18 || age > 120) throw new Error('La fecha de nacimiento debe corresponder a una edad entre 18 y 120 anos.')
+    if (!/^[A-Z][AEIOUX][A-Z]{2}\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[HM][A-Z]{5}[A-Z0-9]\d$/i.test(form.curp || '')) throw new Error('Ingresa una CURP con formato valido.')
+    if (!/^(?:[A-Z&Ñ]{3}|[A-Z&Ñ]{4})\d{6}[A-Z0-9]{3}$/i.test(form.rfc || '')) throw new Error('Ingresa un RFC con formato valido.')
   }
   async register(user, form, photo) {
     this.validateContext(user)
@@ -52,8 +56,29 @@ export class ClientFacade {
     return this.repository.create(data)
   }
 
-  list(user) {
+  list(user, options) {
     this.validateContext(user)
-    return this.repository.list()
+    return this.repository.list(options)
+  }
+
+  update(user, id, form, photo) {
+    this.validateContext(user)
+    this.validateForm(form)
+    const data = new FormData()
+    Object.entries(form).forEach(([key, value]) => data.append(key, value ?? ''))
+    if (photo) data.append('photo', photo)
+    return this.repository.update(id, data)
+  }
+
+  suspend(user, id) {
+    this.validateContext(user)
+    if (user.role !== 'ADMINISTRATOR') throw new Error('Solo Administrador puede suspender clientes.')
+    return this.repository.suspend(id)
+  }
+
+  reactivate(user, id) {
+    this.validateContext(user)
+    if (user.role !== 'ADMINISTRATOR') throw new Error('Solo Administrador puede reactivar clientes.')
+    return this.repository.reactivate(id)
   }
 }

@@ -1,0 +1,35 @@
+server:
+  port: ${PORT}
+
+spring:
+  datasource:
+    url: ${CLOUD_JDBC_URL}
+    username: ${CLOUD_DB_USER}
+    password: ${CLOUD_DB_PASSWORD}
+    hikari:
+      data-source-properties:
+        sslMode: VERIFY_IDENTITY
+  jpa:
+    hibernate:
+      ddl-auto: ${CLOUD_DDL_MODE:validate}
+
+security:
+  jwt:
+    secret: ${CLOUD_JWT_SECRET}
+
+app:
+  storage:
+    type: s3
+  cors:
+    allowed-origins: ${CLOUD_CORS_ALLOWED_ORIGINS}
+  seed:
+    enabled: false
+    owner-password: ''
+  bootstrap-admin:
+    enabled: false
+  postal:
+    import:
+      enabled: false
+  inegi:
+    import:
+      enabled: false

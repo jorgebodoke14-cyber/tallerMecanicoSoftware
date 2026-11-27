@@ -15,13 +15,13 @@ import jakarta.persistence.UniqueConstraint;
 @Entity
 @Table(name = "postal_settlements",
     uniqueConstraints = @UniqueConstraint(name = "uk_postal_settlement_identity",
-        columnNames = {"state_code", "municipality_code", "postal_code", "name", "type"}),
+        columnNames = {"state_code", "municipality_code", "postal_code", "sepomex_settlement_id", "name", "type"}),
     indexes = {
         @Index(name = "idx_postal_settlement_municipality", columnList = "state_code,municipality_code,name"),
         @Index(name = "idx_postal_settlement_postal_code", columnList = "postal_code")
     })
 public class PostalSettlement {
-  @Id @Column(length = 140, updatable = false) private String id;
+  @Id @Column(length = 64, updatable = false) private String id;
   @Column(name = "state_code", nullable = false, length = 2) private String stateCode;
   @Column(name = "municipality_code", nullable = false, length = 3) private String municipalityCode;
   @Column(name = "postal_code", nullable = false, length = 5) private String postalCode;

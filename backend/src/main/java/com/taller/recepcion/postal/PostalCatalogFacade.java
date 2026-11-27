@@ -42,6 +42,18 @@ public class PostalCatalogFacade {
   }
 
   @Transactional(readOnly = true)
+  public List<PostalDtos.PostalCodeResponse> postalCode(String postalCode) {
+    if (postalCode == null || !postalCode.matches("\\d{5}")) throw new IllegalArgumentException("El codigo postal debe tener 5 digitos");
+    if (states.count() == 0) throw new IllegalArgumentException("El catalogo postal no esta disponible. Importa SEPOMEX antes de registrar clientes.");
+    return settlements.findByPostalCodeOrderByNameAsc(postalCode).stream().map(settlement -> {
+      PostalState state = states.findById(settlement.getStateCode()).orElseThrow();
+      PostalMunicipality municipality = municipalities.findById(new PostalMunicipalityId(settlement.getStateCode(), settlement.getMunicipalityCode())).orElseThrow();
+      return new PostalDtos.PostalCodeResponse(settlement.getId(), settlement.getName(), settlement.getType(), settlement.getPostalCode(),
+          state.getCode(), state.getName(), municipality.getId().getMunicipalityCode(), municipality.getName());
+    }).toList();
+  }
+
+  @Transactional(readOnly = true)
   public Address requireAddress(String stateCode, String municipalityCode, String settlementId, String postalCode) {
     PostalState state = requireState(stateCode);
     PostalMunicipality municipality = requireMunicipality(stateCode, municipalityCode);

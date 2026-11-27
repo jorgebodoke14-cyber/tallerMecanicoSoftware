@@ -8,15 +8,15 @@
       <p class="text-sm text-slate-500">Acceso seguro del personal</p>
     </div>
 
-    <div class="mb-6 grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1">
+    <div class="mb-6 grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
       <button type="button" :class="tabClass('login')" @click="selectMode('login')">Login</button>
       <button type="button" :class="tabClass('recover')" @click="selectMode('recover')">Recuperar</button>
     </div>
 
     <div v-if="sessionUser" class="space-y-4">
-      <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
-        <p class="text-sm font-bold text-emerald-800">Sesion iniciada correctamente</p>
-        <p class="mt-1 text-sm text-emerald-700">{{ sessionUser.name }} · {{ roleLabel(sessionUser.role) }}</p>
+      <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900/70 dark:bg-emerald-950/40">
+        <p class="text-sm font-bold text-emerald-800 dark:text-emerald-200">Sesion iniciada correctamente</p>
+        <p class="mt-1 text-sm text-emerald-700 dark:text-emerald-300">{{ sessionUser.name }} · {{ roleLabel(sessionUser.role) }}</p>
       </div>
       <button class="btn-secondary w-full" type="button" @click="$emit('logout')">
         <LogOut class="h-4 w-4" />
@@ -64,8 +64,8 @@
       </button>
     </form>
 
-    <p v-if="message" class="mt-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-700">{{ message }}</p>
-    <p v-if="error" class="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{{ error }}</p>
+    <p v-if="message" class="message-success mt-4">{{ message }}</p>
+    <p v-if="error" class="message-error mt-4">{{ error }}</p>
   </div>
 </template>
 
@@ -73,6 +73,7 @@
 import { reactive, ref } from 'vue'
 import { Eye, EyeOff, KeyRound, LoaderCircle, LogOut, ShieldCheck, Wrench } from 'lucide-vue-next'
 import { apiRequest } from '../services/api'
+import { toastError, toastSuccess } from '../services/notifications'
 
 const props = defineProps({
   mode: { type: String, required: true },
@@ -91,7 +92,7 @@ const loginForm = reactive({ email: '', password: '' })
 function tabClass(tab) {
   return [
     'rounded-md px-2 py-2 text-sm font-semibold transition',
-    props.mode === tab ? 'bg-white text-workshop-blue shadow-sm' : 'text-slate-600 hover:text-workshop-blue'
+    props.mode === tab ? 'bg-white text-workshop-blue shadow-sm dark:bg-slate-700 dark:text-blue-300' : 'text-slate-600 hover:text-workshop-blue dark:text-slate-300 dark:hover:text-blue-300'
   ]
 }
 
@@ -122,9 +123,11 @@ async function login() {
       method: 'POST',
       body: JSON.stringify(loginForm)
     })
+    toastSuccess('Sesión iniciada correctamente.')
     emit('authenticated', session)
   } catch (err) {
     error.value = err.message || 'No se pudo iniciar sesion.'
+    toastError(error.value)
   } finally {
     loading.value = false
   }
@@ -140,8 +143,10 @@ async function recover() {
       body: JSON.stringify({ email: recoverEmail.value })
     })
     message.value = 'Solicitud registrada. Revisa el flujo de recuperacion configurado.'
+    toastSuccess('Solicitud de recuperación registrada.')
   } catch (err) {
     error.value = err.message || 'No se pudo solicitar recuperacion.'
+    toastError(error.value)
   } finally {
     loading.value = false
   }

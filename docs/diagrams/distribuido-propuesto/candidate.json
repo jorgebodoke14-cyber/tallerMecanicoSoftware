@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Taller V1 — despliegue propuesto",
+    "subtitle": "Arquitectura A en preparación: las conexiones aún no están validadas en la nube",
+    "output": "docs/diagrams/distribuido-propuesto/arquitectura.html",
+    "visual_preset": "blueprint",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "browser", "type": "external", "label": "Navegador", "sublabel": "Usuario autorizado", "pos": [40, 230], "size": [145, 68] },
+    { "id": "frontend", "type": "frontend", "label": "Vue + Caddy", "sublabel": "Preparado; no desplegado", "pos": [295, 230], "size": [190, 68] },
+    { "id": "backend", "type": "backend", "label": "Spring Boot", "sublabel": "Preparado; no desplegado", "pos": [655, 230], "size": [190, 68] },
+    { "id": "bucket", "type": "cloud", "label": "Bucket privado", "sublabel": "Creado; vacío", "pos": [985, 120], "size": [190, 68] },
+    { "id": "database", "type": "database", "label": "TiDB Starter", "sublabel": "Prueba creada; sin datos", "pos": [985, 340], "size": [190, 68] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Railway — servicios vacíos y bucket", "wraps": ["frontend", "backend", "bucket"], "pad": 45 },
+    { "kind": "region", "label": "TiDB Cloud — prueba", "wraps": ["database"], "pad": 24 }
+  ],
+  "connections": [
+    { "from": "browser", "to": "frontend", "label": "HTTPS previsto", "variant": "dashed" },
+    { "from": "frontend", "to": "backend", "label": "Proxy /api privado previsto", "variant": "dashed" },
+    { "from": "backend", "to": "bucket", "label": "S3 privado por validar", "variant": "dashed" },
+    { "from": "backend", "to": "database", "label": "JDBC TLS por validar", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Estado", "items": ["Frontend y backend preparados en el repositorio", "Servicios Railway vacíos; aplicación aún no desplegada", "Bucket vacío e instancia TiDB de prueba creada"] },
+    { "dot": "rose", "title": "Pendiente", "items": ["Validar TLS, permisos y conectividad real", "Verificar compatibilidad, respaldo y migración autorizada", "Medir consumo y continuidad en el plan gratuito"] }
+  ]
+}

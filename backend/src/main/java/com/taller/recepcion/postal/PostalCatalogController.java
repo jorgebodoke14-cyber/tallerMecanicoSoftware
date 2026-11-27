@@ -3,6 +3,7 @@ package com.taller.recepcion.postal;
 import com.taller.recepcion.postal.PostalDtos.MunicipalityResponse;
 import com.taller.recepcion.postal.PostalDtos.SettlementResponse;
 import com.taller.recepcion.postal.PostalDtos.StateResponse;
+import com.taller.recepcion.postal.PostalDtos.PostalCodeResponse;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,4 +26,7 @@ public class PostalCatalogController {
   public List<SettlementResponse> settlements(@PathVariable String stateCode, @PathVariable String municipalityCode) {
     return facade.settlements(stateCode, municipalityCode);
   }
+
+  @GetMapping("/postal-codes/{postalCode}")
+  public List<PostalCodeResponse> postalCode(@PathVariable String postalCode) { return facade.postalCode(postalCode); }
 }

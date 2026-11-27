@@ -17,16 +17,20 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.security.access.prepost.PreAuthorize;
+import com.taller.recepcion.security.TokenRevocationService;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
   private final AuthService authService;
   private final UserAccountRepository users;
+  private final TokenRevocationService revocation;
 
-  public AuthController(AuthService authService, UserAccountRepository users) {
+  public AuthController(AuthService authService, UserAccountRepository users, TokenRevocationService revocation) {
     this.authService = authService;
     this.users = users;
+    this.revocation = revocation;
   }
 
   @PostMapping("/register")
@@ -38,6 +42,13 @@ public class AuthController {
   @PostMapping("/login")
   public AuthResponse login(@Valid @RequestBody LoginRequest request) {
     return authService.login(request);
+  }
+
+  @PostMapping("/logout")
+  public ResponseEntity<Void> logout(@RequestHeader("Authorization") String authorization) {
+    if (!authorization.startsWith("Bearer ")) throw new IllegalArgumentException("Sesion invalida");
+    revocation.revoke(authorization.substring(7));
+    return ResponseEntity.noContent().build();
   }
 
   @PostMapping("/password/forgot")

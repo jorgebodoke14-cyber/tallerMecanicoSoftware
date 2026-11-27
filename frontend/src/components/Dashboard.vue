@@ -1,117 +1,31 @@
 <template>
-  <section class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-    <div class="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      <div>
-        <p class="text-sm font-semibold uppercase tracking-wide text-workshop-blue">{{ roleLabel }}</p>
-        <h1 class="text-3xl font-black">Hola, {{ user.name }}</h1>
-        <p class="mt-2 text-slate-500">Vista operativa con ordenes, empleados, clientes y auditoria de actividad.</p>
-      </div>
-      <button class="btn-primary" @click="$emit('create-order')">
-        <Plus class="h-4 w-4" />
-        Nueva recepcion
-      </button>
-    </div>
-
-    <div class="grid gap-4 md:grid-cols-4">
-      <div v-for="metric in metrics" :key="metric.label" class="panel p-5">
-        <component :is="metric.icon" class="mb-4 h-5 w-5 text-workshop-blue" />
-        <p class="text-3xl font-black">{{ metric.value }}</p>
-        <p class="text-sm text-slate-500">{{ metric.label }}</p>
-      </div>
-    </div>
-
-    <div class="mt-6 grid gap-6 lg:grid-cols-[1.4fr_0.8fr]">
-      <div class="panel overflow-hidden">
-        <div class="border-b border-slate-200 p-5">
-          <h2 class="text-xl font-bold">Ordenes activas</h2>
+  <section class="mx-auto max-w-6xl">
+    <header class="mb-7">
+      <p class="text-sm font-bold text-workshop-teal">Resumen operativo</p>
+      <h2 class="mt-1 text-3xl font-black text-workshop-ink dark:text-white">{{ isAdmin ? 'Panorama del taller' : workshopTitle }}</h2>
+      <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">Información en tiempo real según tu alcance autorizado.</p>
+    </header>
+    <p v-if="error" class="message-error mb-4">{{ error }}</p>
+    <div class="grid gap-4 sm:grid-cols-2" :class="isAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'">
+      <article v-for="item in cards" :key="item.label" class="panel flex min-h-36 items-start justify-between p-5">
+        <div>
+          <p class="text-sm font-semibold text-slate-500 dark:text-slate-400">{{ item.label }}</p>
+          <div v-if="loading" class="mt-3 h-9 w-16 animate-pulse rounded bg-slate-200 dark:bg-slate-700"></div>
+          <p v-else class="mt-2 text-3xl font-black text-workshop-ink dark:text-white">{{ item.value }}</p>
         </div>
-        <div class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-slate-200 text-sm">
-            <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th class="px-5 py-3">Folio</th>
-                <th class="px-5 py-3">Cliente</th>
-                <th class="px-5 py-3">Vehiculo</th>
-                <th class="px-5 py-3">Estado</th>
-                <th class="px-5 py-3">Mecanico</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 bg-white">
-              <tr v-for="order in orders" :key="order.folio">
-                <td class="px-5 py-4 font-semibold text-workshop-blue">{{ order.folio }}</td>
-                <td class="px-5 py-4">{{ order.client }}</td>
-                <td class="px-5 py-4">{{ order.vehicle }}</td>
-                <td class="px-5 py-4">
-                  <span class="rounded-md bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700">{{ order.status }}</span>
-                </td>
-                <td class="px-5 py-4">{{ order.mechanic }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="panel p-5">
-        <h2 class="text-xl font-bold">Auditoria reciente</h2>
-        <div class="mt-4 space-y-4">
-          <div v-for="log in auditLogs" :key="log.id" class="border-l-4 border-workshop-teal pl-4">
-            <p class="font-semibold">{{ log.action }}</p>
-            <p class="text-sm text-slate-500">{{ log.actor }} · {{ log.time }}</p>
-          </div>
-        </div>
-      </div>
+        <span class="grid h-10 w-10 place-items-center rounded-md bg-blue-50 text-workshop-blue dark:bg-blue-950/45 dark:text-blue-300"><component :is="item.icon" class="h-5 w-5" /></span>
+      </article>
     </div>
+    <section class="mt-8 border-t border-slate-200 pt-6 dark:border-slate-800">
+      <h3 class="text-lg font-black text-workshop-ink dark:text-white">Acciones rápidas</h3>
+      <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Atajos a las tareas que puedes realizar.</p>
+      <div class="mt-4 flex flex-wrap gap-3"><button class="btn-primary" type="button" @click="$emit('navigate', 'register')">Registrar cliente</button><button v-if="isAdmin" class="btn-secondary" type="button" @click="$emit('navigate', 'workshops')">Nuevo taller</button><button class="btn-secondary" type="button" @click="$emit('navigate', 'clients')">Administrar clientes</button></div>
+    </section>
   </section>
 </template>
-
 <script setup>
-import { computed, onMounted, reactive } from 'vue'
-import { Banknote, ClipboardList, Plus, ShieldCheck, Users } from 'lucide-vue-next'
-
-const props = defineProps({
-  user: { type: Object, required: true }
-})
-
-defineEmits(['create-order'])
-
-const roleNames = {
-  OWNER: 'Dueno',
-  MANAGER: 'Gerente',
-  SECRETARY: 'Secretaria',
-  MECHANIC: 'Mecanico',
-  ACCOUNTANT: 'Contador'
-}
-
-const roleLabel = computed(() => roleNames[props.user.role] || props.user.role)
-
-const metrics = [
-  { label: 'ordenes abiertas', value: '18', icon: ClipboardList },
-  { label: 'empleados activos', value: '11', icon: Users },
-  { label: 'pagos pendientes', value: '$42k', icon: Banknote },
-  { label: 'eventos auditados hoy', value: '136', icon: ShieldCheck }
-]
-
-const orders = reactive([
-  { folio: 'REC-2026-0142', client: 'Mariana Perez', vehicle: 'Nissan Versa 2020', status: 'Diagnostico', mechanic: 'Luis M.' },
-  { folio: 'REC-2026-0143', client: 'Carlos Ruiz', vehicle: 'VW Jetta 2018', status: 'Refacciones', mechanic: 'Brenda S.' },
-  { folio: 'REC-2026-0144', client: 'Sofia Diaz', vehicle: 'Toyota Corolla 2021', status: 'Prueba', mechanic: 'Ivan G.' }
-])
-
-const auditLogs = reactive([
-  { id: 1, action: 'Login exitoso', actor: props.user.email, time: 'hace 2 min' },
-  { id: 2, action: 'Orden REC-2026-0142 consultada', actor: 'dueno@taller.com', time: 'hace 8 min' },
-  { id: 3, action: 'Cambio de estado a Diagnostico', actor: 'secretaria@taller.com', time: 'hace 16 min' }
-])
-
-onMounted(() => {
-  window.addEventListener('demo-order-created', () => {
-    orders.unshift({
-      folio: `REC-2026-${String(145 + orders.length).padStart(4, '0')}`,
-      client: 'Cliente nuevo',
-      vehicle: 'Vehiculo por capturar',
-      status: 'Recepcion',
-      mechanic: 'Sin asignar'
-    })
-  })
-})
+import { Building2, Ban, UserCheck, Users } from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'; import { apiRequest } from '../services/api'
+const props = defineProps({ user: { type: Object, required: true } }); defineEmits(['navigate']); const summary = ref({}), error = ref(''), loading = ref(true); const isAdmin = computed(() => props.user.role === 'ADMINISTRATOR'); const workshopTitle = computed(() => summary.value.workshopName || 'Mi taller'); const cards = computed(() => [{ label: 'Clientes totales', value: summary.value.totalClients || 0, icon: Users }, { label: 'Activos', value: summary.value.activeClients || 0, icon: UserCheck }, { label: 'Suspendidos', value: summary.value.suspendedClients || 0, icon: Ban }, ...(isAdmin.value ? [{ label: 'Talleres registrados', value: summary.value.totalWorkshops || 0, icon: Building2 }] : [])])
+onMounted(async () => { try { summary.value = await apiRequest('/dashboard/summary') } catch (err) { error.value = err.message } finally { loading.value = false } })
 </script>

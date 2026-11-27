@@ -4,24 +4,29 @@
 
 La fuente de datos es el Catálogo Nacional de Códigos Postales del Servicio Postal Mexicano (SEPOMEX):
 
-<https://www.correosdemexico.gob.mx/sslservicios/consultacp/CodigoPostal_Exportar.aspx>
+<https://www.correosdemexico.gob.mx/datosabiertos/cp/cpdescarga.txt>
 
 Durante la operación normal el portal consulta exclusivamente MySQL. No consulta la fuente remota ni envía direcciones a terceros.
 
 ## Actualización del catálogo
 
-1. Descarga el TXT oficial desde la URL anterior y guárdalo fuera de Git, por ejemplo en `backend/data/sepomex/CPdescarga.txt`.
-2. Ejecuta el importador explícitamente desde `backend/`:
+1. Ejecuta el importador explícitamente desde `backend/`. Sin archivo local, descarga el TXT oficial a un archivo temporal, lo valida, lo importa y lo elimina al finalizar:
+
+```bash
+./gradlew bootRun --args='--app.postal.import.enabled=true'
+```
+
+2. Para importar un archivo previamente descargado, indica la ruta local. Los archivos bajo `backend/data/sepomex/` están ignorados por Git:
 
 ```bash
 ./gradlew bootRun --args='--app.postal.import.enabled=true --app.postal.import-file=./data/sepomex/CPdescarga.txt'
 ```
 
 3. Revisa el resumen final: estados, municipios, asentamientos, descartados, duplicados, errores y tiempo.
-4. Inicia la aplicación normalmente y verifica `GET /api/postal/states` con una sesión JWT; debe incluir Hidalgo (`13`).
+4. Inicia la aplicación normalmente y verifica `GET /api/postal/states` con una sesión JWT; debe incluir Hidalgo (`13`). El catálogo de vialidades se actualiza por separado desde la fuente oficial INEGI descrita en `Fase03_domicilios.md`.
 5. En Registro de clientes selecciona Estado, Municipio, Colonia y confirma que el CP se complete automáticamente.
 
-El importador valida los encabezados SEPOMEX y procesa por lotes JDBC. Primero analiza completamente el archivo y sólo después reemplaza el catálogo dentro de una transacción; ante un error el catálogo anterior se conserva por rollback.
+El importador valida el formato real de SEPOMEX: línea introductoria opcional, encabezados delimitados por `|`, Windows-1252 o UTF-8 y los campos geográficos oficiales. Genera una clave SHA-256 determinista por asentamiento, procesa por lotes JDBC y conserva ceros iniciales. Primero analiza completamente el archivo y sólo después reemplaza el catálogo dentro de una transacción; ante un error el catálogo anterior se conserva por rollback.
 
 ## Uso en registro de clientes
 

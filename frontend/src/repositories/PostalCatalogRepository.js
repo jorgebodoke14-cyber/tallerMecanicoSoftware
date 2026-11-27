@@ -7,4 +7,5 @@ export class PostalCatalogRepository {
   settlements(stateCode, municipalityCode) {
     return apiRequest(`/postal/states/${encodeURIComponent(stateCode)}/municipalities/${encodeURIComponent(municipalityCode)}/settlements`)
   }
+  postalCode(postalCode) { return apiRequest(`/postal/postal-codes/${encodeURIComponent(postalCode)}`) }
 }
